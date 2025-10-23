@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File Explorer s víceřádkovým textem</title>
+<style>
+  body { font-family: Arial, sans-serif; padding: 20px; background: #f0f2f5; }
+  .tree { border: 1px solid #ccc; padding: 10px; width: 600px; background: #fff; border-radius: 6px; }
+  .node { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 4px; cursor: pointer; user-select: none; }
+  .node:hover { background: #e0f0ff; }
+  .selected { background: #a0d4ff; }
+  .children { margin-left: 24px; }
+  .button { margin-left: auto; cursor: pointer; font-size: 14px; display: flex; gap: 4px; }
+  .drop-placeholder { height: 4px; background: #007bff; margin: 2px 0; border-radius: 2px; }
+  button { cursor: pointer; }
+  textarea { width: 100%; font-family: monospace; }
+</style>
+</head>
+<body>
+
+<h2>File Explorer s víceřádkovým textem</h2>
+<div class="tree" id="fileTree"></div>
+
+<script>
+// --- inicializace ze storage ---
+let treeData = JSON.parse(localStorage.getItem('fileExplorerData')) || [{ name: "Hlavní složka", type: "folder", children: [], open: true }];
+let selectedPath = null;
+let draggingPath = null;
+let dropPosition = null;
+
+// --- uložení do localStorage ---
+function saveTree() {
+  localStorage.setItem('fileExplorerData', JSON.stringify(treeData));
+}
+
+// --- Render stromu ---
+function renderTree() {
+  saveTree();
+  const container = document.getElementById('fileTree');
+  container.innerHTML = '';
+
+  function createNode(node, path) {
+    const wrapper = document.createElement('div');
+
+    const div = document.createElement('div');
+    div.className = 'node';
+    div.draggable = true;
+    if (selectedPath && path.join(',') === selectedPath.join(',')) div.classList.add('selected');
+
+    const arrow = document.createElement('span');
+    if (node.type === 'folder') {
+      arrow.textContent = node.open ? '▼' : '▶';
+      arrow.style.cursor = 'pointer';
+      arrow.onclick = e => { e.stopPropagation(); node.open = !node.open; renderTree(); };
+    } else arrow.textContent = ' ';
+    div.appendChild(arrow);
+
+    const icon = document.createElement('span');
+    icon.textContent = node.type === 'folder' ? (node.open ? '📁' : '📂') : '📄';
+    div.appendChild(icon);
+
+    const name = document.createElement('span');
+    name.textContent = node.name;
+    div.appendChild(name);
+
+    const actions = document.createElement('div');
+    actions.className = 'button';
+
+    if (node.type === 'folder') {
+      const addFolderBtn = document.createElement('button');
+      addFolderBtn.textContent = '+📁';
+      addFolderBtn.onclick = e => { e.stopPropagation(); addFolder(path); };
+      actions.appendChild(addFolderBtn);
+
+      const addFileBtn = document.createElement('button');
+      addFileBtn.textContent = '+📄';
+      addFileBtn.onclick = e => { e.stopPropagation(); addFile(path); };
+      actions.appendChild(addFileBtn);
+    }
+
+    if (node.type === 'file') {
+      const editBtn = document.createElement('button');
+      editBtn.textContent = '📝';
+      editBtn.onclick = e => { e.stopPropagation(); editFile(node); };
+      actions.appendChild(editBtn);
+    }
+
+    const renameBtn = document.createElement('button');
+    renameBtn.textContent = '✏️';
+    renameBtn.onclick = e => { e.stopPropagation(); renameNode(path); };
+    actions.appendChild(renameBtn);
+
+    // 🗑️ — jen pokud to není hlavní složka
+    if (!(path.length === 1 && node.name === "Hlavní složka")) {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.textContent = '🗑️';
+      deleteBtn.onclick = e => { e.stopPropagation(); deleteNode(path); };
+      actions.appendChild(deleteBtn);
+    }
+
+    div.appendChild(actions);
+    div.onclick = () => { selectedPath = path; renderTree(); };
+    wrapper.appendChild(div);
+
+    if (node.children && node.children.length > 0 && node.open) {
+      const childContainer = document.createElement('div');
+      childContainer.className = 'children';
+      node.children.forEach((child, idx) => {
+        childContainer.appendChild(createNode(child, [...path, idx]));
+      });
+      wrapper.appendChild(childContainer);
+    }
+
+    return wrapper;
+  }
+
+  treeData.forEach((node, idx) => container.appendChild(createNode(node, [idx])));
+}
+
+// --- zbytek kódu beze změny ---
+function addFolder(path) { const name = prompt("Název nové složky:"); if (!name) return; const node = getNode(path); if (!node.children) node.children = []; node.children.push({ name, type: "folder", children: [], open: true }); renderTree(); }
+function addFile(path) { const name = prompt("Název souboru:"); if (!name) return; const node = getNode(path); if (!node.children) node.children = []; node.children.push({ name, type: "file", content: "" }); renderTree(); }
+function editFile(node) { const overlay = document.createElement("div"); overlay.style.position = "fixed"; overlay.style.top = 0; overlay.style.left = 0; overlay.style.width = "100%"; overlay.style.height = "100%"; overlay.style.background = "rgba(0,0,0,0.5)"; overlay.style.display = "flex"; overlay.style.justifyContent = "center"; overlay.style.alignItems = "center"; overlay.style.zIndex = 1000; const editor = document.createElement("div"); editor.style.background = "#fff"; editor.style.padding = "20px"; editor.style.borderRadius = "8px"; editor.style.minWidth = "300px"; const textarea = document.createElement("textarea"); textarea.value = node.content || ""; textarea.rows = 5; textarea.cols = 40; editor.appendChild(textarea); const saveBtn = document.createElement("button"); saveBtn.textContent = "Uložit"; saveBtn.style.marginTop = "10px"; saveBtn.onclick = () => { node.content = textarea.value; document.body.removeChild(overlay); renderTree(); }; editor.appendChild(saveBtn); const cancelBtn = document.createElement("button"); cancelBtn.textContent = "Zrušit"; cancelBtn.style.marginLeft = "10px"; cancelBtn.onclick = () => document.body.removeChild(overlay); editor.appendChild(cancelBtn); overlay.appendChild(editor); document.body.appendChild(overlay); }
+function renameNode(path) { const name = prompt("Nový název:"); if (!name) return; const node = getNode(path); node.name = name; renderTree(); }
+function deleteNode(path) { if (!confirm("Opravdu smazat tuto položku?")) return; if (path.length === 1) treeData.splice(path[0], 1); else { const parent = getNode(path.slice(0, -1)); parent.children.splice(path[path.length - 1], 1); } selectedPath = null; renderTree(); }
+function getNode(path) { let current = treeData; for (let i = 0; i < path.length; i++) { current = current[path[i]]; if (i < path.length - 1) current = current.children; } return current; }
+window.addEventListener("keydown", e => { if (!selectedPath) return; if (e.key === "F2") { e.preventDefault(); renameNode(selectedPath); } if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteNode(selectedPath); } if (e.ctrlKey && e.key.toLowerCase() === "n" && !e.shiftKey) { e.preventDefault(); addFolder(selectedPath); } if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") { e.preventDefault(); addFile(selectedPath); } });
+renderTree();
+</script>
+
+</body>
+</html>
